@@ -1,0 +1,30 @@
+@page "/login"
+@inject Axiom.Client.Services.AuthService Auth
+@inject NavigationManager Nav
+
+<div class="auth-screen">
+    <h2>Přihlášení</h2>
+    
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="error-banner">@Error</div>
+    }
+    
+    <input @bind="username" placeholder="Jméno" />
+    <input @bind="password" type="password" placeholder="Heslo" />
+    
+    <button class="btn-menu btn-primary" @onclick="DoLogin">Přihlásit se</button>
+    <button class="btn-menu btn-secondary" @onclick='() => Nav.NavigateTo("/")'>← Zpět</button>
+</div>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private string? Error;
+
+    private async Task DoLogin()
+    {
+        Error = await Auth.LoginAsync(username, password);
+        if (Error == null) Nav.NavigateTo("/");
+    }
+}

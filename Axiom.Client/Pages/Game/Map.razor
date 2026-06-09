@@ -1,0 +1,202 @@
+@using System.Globalization
+@using System.Xml.Linq
+@using Axiom.Domain.GameObjects
+@using Axiom.Domain.Enums
+@inject HttpClient Http
+
+@if (_regions.Count == 0)
+{
+    <p style="color:#9aa;">@(_loadError == null ? "Načítání mapy…" : $"Chybu při načtení mapy: {_loadError}")</p>
+}
+else
+{
+    <svg viewBox="0 0 1000 570" class="axiom-map" xmlns="http://www.w3.org/2000/svg">
+        @foreach (var r in _regions)
+        {
+            <path d="@r.D"
+                  fill="@FillFor(r.GameId)"
+                  stroke="@StrokeFor(r.GameId)"
+                  stroke-width="@WidthFor(r.GameId)"
+                  class="region @(IsHighlightable(r.GameId) ? "selectable" : "")"
+                  @onclick="() => OnClick(r.GameId)" />
+        }
+        @LabelsMarkup
+    </svg>
+}
+
+<style>
+    .axiom-map { width: 100%; height: 100%; max-height: 82vh; background: #0b132b; border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+    .region { cursor: pointer; transition: filter 0.15s; }
+    .region:hover { filter: brightness(1.25); }
+    .region.selectable { stroke: #ffd166; stroke-width: 4; animation: axiom-pulse 1s infinite alternate; }
+    .region-label { fill: #fff; font-size: 13px; font-weight: bold; pointer-events: none; paint-order: stroke; stroke: #000; stroke-width: 0.7; }
+    @@keyframes axiom-pulse { from { stroke-opacity: 0.5; } to { stroke-opacity: 1; } }
+</style>
+
+@code {
+    [Parameter]
+    public GameSession Session { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<string> OnTerritoryClicked { get; set; }
+
+    [Parameter]
+    public string MyConnectionId { get; set; } = "";
+
+    // SVG path id (NUTS) -> herní region. CZ20 = východní půlka Středočeského, path16 = západní.
+    private static readonly Dictionary<string, string> SvgIdToRegion = new()
+    {
+        ["CZ10"] = "PHA", ["CZ20"] = "STC_E", ["path16"] = "STC_W",
+        ["CZ31"] = "JHC", ["CZ32"] = "PLK", ["CZ41"] = "KVK", ["CZ42"] = "ULK",
+        ["CZ51"] = "LBK", ["CZ52"] = "HKK", ["CZ53"] = "PAK", ["CZ63"] = "VYS",
+        ["CZ64"] = "JHM", ["CZ71"] = "OLK", ["CZ72"] = "ZLK", ["CZ80"] = "MSK"
+    };
+
+    // Centroidy krajů (z label_points v SVG) pro umístění popisků.
+    private static readonly Dictionary<string, (double X, double Y)> Labels = new()
+    {
+        ["ULK"] = (274.9, 145.1), ["JHC"] = (363.6, 434.1), ["JHM"] = (661.7, 432.8),
+        ["KVK"] = (138.5, 208.8), ["HKK"] = (551.2, 160.2), ["LBK"] = (455.7, 92.5),
+        ["MSK"] = (845.4, 294.8), ["OLK"] = (727, 323.5), ["PAK"] = (629.3, 283.6),
+        ["PLK"] = (207.4, 332.8), ["PHA"] = (367.4, 231.8), ["STC_W"] = (316.9, 277.7),
+        ["STC_E"] = (438.4, 245.4), ["VYS"] = (520.3, 358.9), ["ZLK"] = (803.3, 420.6)
+    };
+
+    // Zobrazovací kopie sousednosti (musí odpovídat MapGraph na serveru, který je autoritativní).
+    private static readonly Dictionary<string, string[]> Adjacency = new()
+    {
+        ["PHA"] = new[] { "STC_W", "STC_E" },
+        ["STC_W"] = new[] { "PHA", "STC_E", "ULK", "PLK", "JHC" },
+        ["STC_E"] = new[] { "PHA", "STC_W", "LBK", "HKK", "PAK", "VYS", "JHC" },
+        ["KVK"] = new[] { "PLK", "ULK" },
+        ["ULK"] = new[] { "KVK", "PLK", "STC_W", "LBK" },
+        ["PLK"] = new[] { "KVK", "ULK", "STC_W", "JHC" },
+        ["LBK"] = new[] { "ULK", "STC_E", "HKK" },
+        ["HKK"] = new[] { "LBK", "STC_E", "PAK", "OLK" },
+        ["PAK"] = new[] { "HKK", "STC_E", "VYS", "OLK", "JHM" },
+        ["VYS"] = new[] { "STC_E", "PAK", "JHC", "JHM" },
+        ["JHC"] = new[] { "PLK", "STC_W", "STC_E", "VYS", "JHM" },
+        ["JHM"] = new[] { "JHC", "VYS", "PAK", "OLK", "ZLK" },
+        ["OLK"] = new[] { "HKK", "PAK", "JHM", "ZLK", "MSK" },
+        ["ZLK"] = new[] { "JHM", "OLK", "MSK" },
+        ["MSK"] = new[] { "OLK", "ZLK" }
+    };
+
+    // Naparsované cesty (cache mezi instancemi – SVG se stáhne a parsuje jen jednou).
+    private static List<(string GameId, string D)>? _cachedPaths;
+    private List<(string GameId, string D)> _regions = new();
+    private string? _loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (_cachedPaths != null) { _regions = _cachedPaths; return; }
+
+        try
+        {
+            var svg = await Http.GetStringAsync("cz_mapa_herni.svg");
+            var doc = XDocument.Parse(svg);
+            var list = new List<(string, string)>();
+            foreach (var el in doc.Descendants().Where(e => e.Name.LocalName == "path"))
+            {
+                var id = (string?)el.Attribute("id");
+                var d = (string?)el.Attribute("d");
+                if (id != null && d != null && SvgIdToRegion.TryGetValue(id, out var region))
+                    list.Add((region, d));
+            }
+            _cachedPaths = list;
+            _regions = list;
+        }
+        catch (Exception ex)
+        {
+            _loadError = ex.Message;
+        }
+    }
+
+    private static string Fmt(double v) => v.ToString(CultureInfo.InvariantCulture);
+
+    // Popisky krajů renderujeme jako raw markup – Razor neumí <text> s atributy v běžné značce.
+    private MarkupString LabelsMarkup
+    {
+        get
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var kv in Labels)
+            {
+                var terr = Terr(kv.Key);
+                if (terr == null) continue;
+                // Zobraz aktuální bodové ohodnocení území (200 / 400 / 1000 za hlavní město).
+                sb.Append($"<text x=\"{Fmt(kv.Value.X)}\" y=\"{Fmt(kv.Value.Y)}\" class=\"region-label\" text-anchor=\"middle\">{terr.PointValue}</text>");
+            }
+            return (MarkupString)sb.ToString();
+        }
+    }
+
+    private TerritoryState? Terr(string gameId) =>
+        Session.Territories.FirstOrDefault(x => x.MapPolygonId == gameId);
+
+    private string FillFor(string gameId)
+    {
+        var t = Terr(gameId);
+        if (t != null && !string.IsNullOrEmpty(t.OwnerConnectionId))
+        {
+            var owner = Session.Players.FirstOrDefault(p => p.ConnectionId == t.OwnerConnectionId);
+            if (owner != null && !string.IsNullOrEmpty(owner.Color)) return owner.Color;
+        }
+        return "#2b3a55"; // neobsazené
+    }
+
+    private string StrokeFor(string gameId) => (Terr(gameId)?.IsCapital ?? false) ? "gold" : "#ffffff";
+    private string WidthFor(string gameId) => (Terr(gameId)?.IsCapital ?? false) ? "3" : "0.6";
+
+    private HashSet<string> Neighbors(string id) =>
+        Adjacency.TryGetValue(id, out var a) ? a.ToHashSet() : new HashSet<string>();
+
+    private bool IsFree(string regionId)
+    {
+        var t = Terr(regionId);
+        return t != null && string.IsNullOrEmpty(t.OwnerConnectionId);
+    }
+
+    /// <summary>Smí aktuální klient na toto území kliknout (zobrazovací nápověda – server validuje).</summary>
+    private bool IsHighlightable(string regionId)
+    {
+        if (Session == null || string.IsNullOrEmpty(MyConnectionId)) return false;
+        if (Session.ActivePlayerConnectionId != MyConnectionId) return false;
+
+        var t = Terr(regionId);
+        if (t == null) return false;
+
+        var mine = Session.Territories
+            .Where(x => x.OwnerConnectionId == MyConnectionId)
+            .Select(x => x.MapPolygonId)
+            .ToHashSet();
+
+        if (Session.State == GameState.TerritoryDistribution)
+        {
+            if (!string.IsNullOrEmpty(t.OwnerConnectionId)) return false;
+            bool hasFreeNeighbor = mine.Any(m => Neighbors(m).Any(IsFree));
+            return hasFreeNeighbor ? mine.Any(m => Neighbors(m).Contains(regionId)) : true;
+        }
+
+        if (Session.State == GameState.MainPhase)
+        {
+            if (string.IsNullOrEmpty(t.OwnerConnectionId) || t.OwnerConnectionId == MyConnectionId) return false;
+            if (mine.Any(m => Neighbors(m).Contains(regionId))) return true;
+
+            bool lastRound = Session.CurrentRound >= Session.MaxRounds;
+            if (lastRound && t.IsCapital)
+            {
+                var owner = Session.Players.FirstOrDefault(p => p.ConnectionId == t.OwnerConnectionId);
+                return owner != null && !owner.IsDead;
+            }
+            return false;
+        }
+
+        return false;
+    }
+
+    private async Task OnClick(string id)
+    {
+        await OnTerritoryClicked.InvokeAsync(id);
+    }
+}

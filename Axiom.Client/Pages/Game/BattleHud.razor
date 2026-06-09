@@ -1,0 +1,116 @@
+@using Axiom.Domain.GameObjects
+@implements IDisposable
+
+<div class="hud-box">
+    <h4>@TypeLabel</h4>
+    <p class="q-text">@Question.QuestionText</p>
+
+    @if (!Question.IsResolved)
+    {
+        <div class="timer @(_remaining <= 5 ? "urgent" : "")">⏱ Zbývá: @_remaining s</div>
+
+        @if (_answered)
+        {
+            <div class="answered">Odpovězeno – čeká se na ostatní hráče…</div>
+        }
+        else if (Question.QuestionType == "Choice")
+        {
+            <div class="options">
+                @foreach (var opt in Question.Options)
+                {
+                    <button class="btn-opt" @onclick="() => Submit(opt)">@opt</button>
+                }
+            </div>
+        }
+        else if (Question.QuestionType == "Numeric")
+        {
+            <div class="numeric-input">
+                <input @bind="numAnswer" type="number" placeholder="Zadej číslo..." />
+                <button class="btn-opt" @onclick="() => Submit(numAnswer)">Odeslat</button>
+            </div>
+        }
+    }
+    else
+    {
+        <div class="result">
+            <p>Správná odpověď byla: <strong>@Question.CorrectAnswer</strong></p>
+        </div>
+    }
+</div>
+
+<style>
+    .hud-box { display: flex; flex-direction: column; gap: 10px; }
+    .q-text { font-size: 1.2rem; font-weight: bold; }
+    .timer { font-weight: bold; }
+    .timer.urgent { color: #ff4766; }
+    .answered { font-style: italic; opacity: 0.8; }
+    .btn-opt { background: #e94560; border: none; color: white; padding: 10px; border-radius: 5px; cursor: pointer; transition: background 0.2s; }
+    .btn-opt:hover { background: #ff4766; }
+    .options { display: flex; flex-direction: column; gap: 5px; }
+    .numeric-input { display: flex; gap: 5px; }
+    .numeric-input input { flex: 1; padding: 10px; border-radius: 5px; border: none; }
+    .result { margin-top: 15px; padding: 10px; background: rgba(0,0,0,0.2); border-radius: 5px; }
+</style>
+
+@code {
+    [Parameter]
+    public ActiveQuestion Question { get; set; } = null!;
+
+    [Parameter]
+    public EventCallback<string> OnAnswerSubmitted { get; set; }
+
+    private string numAnswer = "";
+    private bool _answered;
+    private int _remaining;
+    private ActiveQuestion? _trackedQuestion;
+    private System.Threading.Timer? _timer;
+
+    private string TypeLabel => Question.QuestionType switch
+    {
+        "Numeric" => "Rozstřel",
+        "Choice" => "Výběr",
+        "Stem" => "STEM",
+        _ => Question.QuestionType
+    };
+
+    protected override void OnParametersSet()
+    {
+        // Nová otázka -> reset stavu a restart odpočtu
+        if (!ReferenceEquals(Question, _trackedQuestion))
+        {
+            _trackedQuestion = Question;
+            _answered = false;
+            numAnswer = "";
+            _remaining = Math.Clamp(Question.TimeLimitSeconds, 4, 60);
+            StartCountdown();
+        }
+    }
+
+    private void StartCountdown()
+    {
+        _timer?.Dispose();
+        _timer = new System.Threading.Timer(_ =>
+        {
+            _remaining--;
+            if (_remaining <= 0)
+            {
+                _remaining = 0;
+                _timer?.Dispose();
+                _timer = null;
+            }
+            InvokeAsync(StateHasChanged);
+        }, null, 1000, 1000);
+    }
+
+    private async Task Submit(string answer)
+    {
+        if (_answered) return;
+        _answered = true;
+        await OnAnswerSubmitted.InvokeAsync(answer);
+    }
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
+}

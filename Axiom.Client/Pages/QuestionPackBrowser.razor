@@ -1,0 +1,113 @@
+@page "/packbrowser"
+@inject HttpClient Http
+@inject NavigationManager Nav
+
+<div class="pack-browser">
+    <h2>📚 Prohlížení balíčků otázek</h2>
+    
+    <div class="search-bar">
+        <input @bind="searchTerm" @bind:event="oninput" placeholder="Hledat podle jména nebo kategorie..." />
+        <button class="btn-menu btn-primary" @onclick="LoadPacks">Hledat</button>
+        <button class="btn-menu btn-secondary" @onclick='() => Nav.NavigateTo("/")'>← Menu</button>
+    </div>
+
+    @if (packs == null)
+    {
+        <p>Načítání...</p>
+    }
+    else if (!packs.Any())
+    {
+        <p class="empty-msg">Žádné balíčky nebyly nalezeny.</p>
+    }
+    else
+    {
+        <div class="pack-list">
+            @foreach (var p in packs)
+            {
+                <div class="pack-card" @onclick="() => ToggleDetail(p.Id)">
+                    <div class="pack-header">
+                        <strong>@p.Name</strong>
+                        <span class="pack-category">@p.Category</span>
+                    </div>
+                    <div class="pack-stats">
+                        <span class="stat rozstrel">🎯 Rozstřel: @p.RozstrelCount</span>
+                        <span class="stat vyber">📋 Výběr: @p.VyberCount</span>
+                        <span class="stat stem">🧪 STEM: @p.StemCount</span>
+                        <span class="stat total">Celkem: @p.TotalCount</span>
+                    </div>
+                    <div class="pack-meta">Autor: @p.CreatorName | Vytvořeno: @p.CreatedAt.ToString("dd.MM.yyyy")</div>
+                    
+                    @if (expandedPackId == p.Id && detailPack != null)
+                    {
+                        <div class="pack-detail">
+                            <h4>Otázky v balíčku:</h4>
+                            @foreach (var q in detailPack.Questions)
+                            {
+                                <div class="question-item">
+                                    <span class="q-type @q.Type.ToLower()">@q.Type</span>
+                                    <span class="q-text">@q.Text</span>
+                                    <span class="q-answer">Odpověď: @q.ExpectedAnswer</span>
+                                    @if (q.Choices.Any())
+                                    {
+                                        <span class="q-choices">Možnosti: @string.Join(", ", q.Choices)</span>
+                                    }
+                                    <span class="q-time">⏱ @(q.TimeLimitSeconds)s</span>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private List<PackSummary>? packs;
+    private string searchTerm = "";
+    private int? expandedPackId;
+    private PackDetail? detailPack;
+
+    protected override async Task OnInitializedAsync() => await LoadPacks();
+
+    private async Task LoadPacks()
+    {
+        var url = $"api/questionpacks?search={Uri.EscapeDataString(searchTerm)}";
+        packs = await Http.GetFromJsonAsync<List<PackSummary>>(url);
+    }
+
+    private async Task ToggleDetail(int id)
+    {
+        if (expandedPackId == id) { expandedPackId = null; detailPack = null; return; }
+        expandedPackId = id;
+        detailPack = await Http.GetFromJsonAsync<PackDetail>($"api/questionpacks/{id}");
+    }
+
+    private class PackSummary
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Category { get; set; } = "";
+        public DateTime CreatedAt { get; set; }
+        public string CreatorName { get; set; } = "";
+        public int RozstrelCount { get; set; }
+        public int VyberCount { get; set; }
+        public int StemCount { get; set; }
+        public int TotalCount { get; set; }
+    }
+
+    private class PackDetail : PackSummary
+    {
+        public List<QuestionItem> Questions { get; set; } = new();
+    }
+
+    private class QuestionItem
+    {
+        public int Id { get; set; }
+        public string Type { get; set; } = "";
+        public string Text { get; set; } = "";
+        public string ExpectedAnswer { get; set; } = "";
+        public List<string> Choices { get; set; } = new();
+        public int TimeLimitSeconds { get; set; }
+    }
+}

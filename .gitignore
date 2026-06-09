@@ -1,0 +1,42 @@
+# ---------------------------------------------------------------------------
+# .NET / Visual Studio
+# ---------------------------------------------------------------------------
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+project.lock.json
+artifacts/
+publish/
+*.binlog
+
+# Rider / VS Code / Visual Studio
+.vs/
+.vscode/
+.idea/
+*.DotSettings.user
+
+# ---------------------------------------------------------------------------
+# Axiom – runtime data (nepatří do repozitáře)
+# ---------------------------------------------------------------------------
+# SQLite databáze se vytváří při startu (Database.Migrate)
+*.db
+*.db-shm
+*.db-wal
+axiom.db*
+
+# Nahrané fotky ke STEM otázkám
+Axiom.Server/wwwroot/uploads/
+
+# ---------------------------------------------------------------------------
+# Ostatní
+# ---------------------------------------------------------------------------
+*.log
+.DS_Store
+Thumbs.db

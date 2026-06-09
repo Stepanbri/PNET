@@ -1,0 +1,23 @@
+# Soubory, které Claude nemá číst (šetří kontext / tokeny).
+
+# Build výstupy
+bin/
+obj/
+publish/
+
+# Runtime data
+*.db
+*.db-shm
+*.db-wal
+Axiom.Server/wwwroot/uploads/
+
+# Velké/generované assety – obsah už není potřeba číst po řádcích
+cz_mapa_herni.svg
+Axiom.Client/wwwroot/cz_mapa_herni.svg
+Axiom.Client/wwwroot/css/bootstrap/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.log

@@ -1,0 +1,151 @@
+@page "/packeditor"
+@inject HttpClient Http
+@inject NavigationManager Nav
+@inject Axiom.Client.Services.AuthService Auth
+
+<div class="pack-editor">
+    <h2>✏️ Vytvořit balíček otázek</h2>
+    <button class="btn-menu btn-secondary" @onclick='() => Nav.NavigateTo("/")'>← Menu</button>
+
+    @if (!Auth.IsLoggedIn)
+    {
+        <p class="error-banner">Pro vytvoření balíčku se musíte přihlásit.</p>
+        return;
+    }
+
+    @if (!string.IsNullOrEmpty(message))
+    {
+        <div class="@(isError ? "error-banner" : "success-banner")">@message</div>
+    }
+
+    @if (packId == null)
+    {
+        <div class="create-pack-form">
+            <h3>Nový balíček</h3>
+            <input @bind="packName" placeholder="Název balíčku" />
+            <input @bind="packCategory" placeholder="Kategorie (např. matematika, dějepis...)" />
+            <button class="btn-menu btn-primary" @onclick="CreatePack">Vytvořit balíček</button>
+        </div>
+    }
+    else
+    {
+        <div class="pack-created-info">
+            <h3>Balíček: @packName (ID: @packId)</h3>
+            <p>Kategorie: @packCategory</p>
+            <hr />
+        </div>
+
+        <div class="add-question-form">
+            <h3>Přidat otázku</h3>
+            
+            <label>Typ otázky:</label>
+            <select @bind="qType">
+                <option value="Rozstrel">Rozstřel (číselná)</option>
+                <option value="Vyber">Výběr (multiple choice)</option>
+                <option value="Stem">STEM (text/foto)</option>
+            </select>
+
+            <label>Text otázky:</label>
+            <input @bind="qText" placeholder="Napište otázku..." />
+
+            <label>Správná odpověď:</label>
+            <input @bind="qAnswer" placeholder="Správná odpověď..." />
+
+            <label>Časový limit (4-60s):</label>
+            <input @bind="qTime" type="number" min="4" max="60" />
+
+            @if (qType == "Vyber")
+            {
+                <label>Možnosti výběru (min. 2, max. 6):</label>
+                @for (int i = 0; i < choices.Count; i++)
+                {
+                    var idx = i;
+                    <div class="choice-row">
+                        <input @bind="choices[idx]" placeholder="Možnost @(idx+1)" />
+                        @if (choices.Count > 2)
+                        {
+                            <button class="btn-small btn-danger" @onclick="() => choices.RemoveAt(idx)">✕</button>
+                        }
+                    </div>
+                }
+                @if (choices.Count < 6)
+                {
+                    <button class="btn-small btn-accent" @onclick='() => choices.Add("")'>+ Přidat možnost</button>
+                }
+            }
+
+            <button class="btn-menu btn-primary" @onclick="AddQuestion">Přidat otázku</button>
+        </div>
+
+        <div class="question-list">
+            <h3>Přidané otázky (@addedQuestions.Count)</h3>
+            @foreach (var q in addedQuestions)
+            {
+                <div class="question-item">
+                    <span class="q-type @q.Type.ToLower()">@q.Type</span>
+                    <span>@q.Text</span>
+                    <span class="q-answer">→ @q.Answer</span>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private string packName = "";
+    private string packCategory = "";
+    private int? packId;
+
+    private string qType = "Rozstrel";
+    private string qText = "";
+    private string qAnswer = "";
+    private int qTime = 20;
+    private List<string> choices = new() { "", "" };
+
+    private string message = "";
+    private bool isError = false;
+    private List<AddedQ> addedQuestions = new();
+
+    private async Task CreatePack()
+    {
+        if (string.IsNullOrWhiteSpace(packName)) { SetMsg("Zadejte název balíčku.", true); return; }
+        var resp = await Http.PostAsJsonAsync("api/questionpacks", new { Name = packName, Category = packCategory, CreatorId = Auth.UserId });
+        if (resp.IsSuccessStatusCode)
+        {
+            var data = await resp.Content.ReadFromJsonAsync<IdResponse>();
+            packId = data?.Id;
+            SetMsg("Balíček vytvořen!", false);
+        }
+        else SetMsg("Chyba při vytváření balíčku.", true);
+    }
+
+    private async Task AddQuestion()
+    {
+        if (string.IsNullOrWhiteSpace(qText) || string.IsNullOrWhiteSpace(qAnswer))
+        { SetMsg("Vyplňte text otázky a odpověď.", true); return; }
+
+        var body = new
+        {
+            PackId = packId,
+            Type = qType,
+            Text = qText,
+            ExpectedAnswer = qAnswer,
+            Choices = qType == "Vyber" ? choices.Where(c => !string.IsNullOrWhiteSpace(c)).ToList() : new List<string>(),
+            TimeLimitSeconds = qTime
+        };
+
+        var resp = await Http.PostAsJsonAsync($"api/questionpacks/{packId}/questions", body);
+        if (resp.IsSuccessStatusCode)
+        {
+            addedQuestions.Add(new AddedQ { Type = qType, Text = qText, Answer = qAnswer });
+            qText = ""; qAnswer = ""; choices = new() { "", "" };
+            SetMsg("Otázka přidána!", false);
+        }
+        else SetMsg("Chyba při přidávání otázky.", true);
+    }
+
+    private void SetMsg(string m, bool err) { message = m; isError = err; }
+
+    private class IdResponse { public int Id { get; set; } }
+    private class AddedQ { public string Type { get; set; } = ""; public string Text { get; set; } = ""; public string Answer { get; set; } = ""; }
+}

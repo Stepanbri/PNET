@@ -1,0 +1,98 @@
+@page "/"
+@inject Axiom.Client.Services.AuthService Auth
+@inject Axiom.Client.Services.GameClientService GameService
+@inject NavigationManager Nav
+
+<div class="menu-screen">
+    <h1 class="game-title">⚔️ AXIOM</h1>
+    <p class="game-subtitle">Strategická vědomostní hra</p>
+
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <div class="error-banner">@ErrorMessage</div>
+    }
+
+    @if (Auth.IsLoggedIn)
+    {
+        <p class="user-info">Přihlášen jako: <strong>@Auth.Username</strong></p>
+    }
+
+    <div class="menu-buttons">
+        @if (Auth.IsLoggedIn)
+        {
+            <button class="btn-menu btn-primary" @onclick="CreateLobby">🎮 Vytvořit Lobby</button>
+        }
+        else
+        {
+            <button class="btn-menu btn-disabled" @onclick="SetLoginError">🎮 Vytvořit Lobby</button>
+        }
+        <button class="btn-menu btn-secondary" @onclick="ShowJoinDialog">🔗 Připojit se do Lobby</button>
+
+        @if (Auth.IsLoggedIn)
+        {
+            <button class="btn-menu btn-accent" @onclick='() => Nav.NavigateTo("/packbrowser")'>📚 Prohlížení balíčků</button>
+            <button class="btn-menu btn-accent" @onclick='() => Nav.NavigateTo("/packeditor")'>✏️ Vytvořit balíček otázek</button>
+            <button class="btn-menu btn-logout" @onclick="Logout">Odhlásit se</button>
+        }
+        else
+        {
+            <button class="btn-menu btn-accent" @onclick='() => Nav.NavigateTo("/packbrowser")'>📚 Prohlížení balíčků</button>
+            <button class="btn-menu btn-login" @onclick='() => Nav.NavigateTo("/login")'>🔑 Přihlásit se</button>
+            <button class="btn-menu btn-login" @onclick='() => Nav.NavigateTo("/register")'>📝 Registrace</button>
+        }
+    </div>
+
+    @if (showJoin)
+    {
+        <div class="join-dialog">
+            <h3>Připojení do lobby</h3>
+            <input @bind="joinCode" placeholder="Kód lobby (6 znaků)" maxlength="6" />
+            <input @bind="joinNickname" placeholder="Tvoje přezdívka" />
+            <input @bind="joinColor" type="color" />
+            <div class="join-buttons">
+                <button class="btn-menu btn-primary" @onclick="JoinLobby">Připojit</button>
+                <button class="btn-menu btn-logout" @onclick="() => showJoin = false">Zrušit</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool showJoin = false;
+    private string joinCode = "";
+    private string joinNickname = "";
+    private string joinColor = "#e94560";
+    private string ErrorMessage = "";
+
+    private void ShowJoinDialog() { showJoin = true; ErrorMessage = ""; }
+
+    private async Task CreateLobby()
+    {
+        ErrorMessage = "";
+        try
+        {
+            await GameService.InitializeAsync(Nav.BaseUri + "gamehub");
+            var code = await GameService.CreateLobbyAsync(Auth.Username!, "#3498db");
+            Nav.NavigateTo($"/game/{code}");
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+
+    private async Task JoinLobby()
+    {
+        ErrorMessage = "";
+        if (string.IsNullOrWhiteSpace(joinCode) || string.IsNullOrWhiteSpace(joinNickname))
+        { ErrorMessage = "Vyplňte kód a přezdívku."; return; }
+        try
+        {
+            await GameService.InitializeAsync(Nav.BaseUri + "gamehub");
+            var ok = await GameService.JoinLobbyAsync(joinCode.ToUpper(), joinNickname, joinColor);
+            if (ok) Nav.NavigateTo($"/game/{joinCode.ToUpper()}");
+            else ErrorMessage = "Nepodařilo se připojit. Špatný kód nebo přezdívka je obsazená.";
+        }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+    }
+
+    private void Logout() { Auth.Logout(); }
+    private void SetLoginError() { ErrorMessage = "Pro vytvoření lobby se nejdříve přihlaste."; }
+}

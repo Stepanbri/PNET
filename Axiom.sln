@@ -1,0 +1,52 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Domain", "Axiom.Domain\Axiom.Domain.csproj", "{0073E6E3-1107-4084-A1BC-485BD891FF6E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.GameEngine", "Axiom.GameEngine\Axiom.GameEngine.csproj", "{EFE379A2-7482-406A-8452-D0D226D12A5C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Infrastructure", "Axiom.Infrastructure\Axiom.Infrastructure.csproj", "{4F978C51-4FBB-4358-988B-10428760462F}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Server", "Axiom.Server\Axiom.Server.csproj", "{7BF70616-63EE-4450-B4BB-2D8EF31622E0}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Client", "Axiom.Client\Axiom.Client.csproj", "{630563DF-E5F5-4A8E-A7BA-B4244FF6E20E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Axiom.Tests", "Axiom.Tests\Axiom.Tests.csproj", "{03A2B90B-235F-4729-BE4C-755F6F86D43F}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{0073E6E3-1107-4084-A1BC-485BD891FF6E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0073E6E3-1107-4084-A1BC-485BD891FF6E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0073E6E3-1107-4084-A1BC-485BD891FF6E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0073E6E3-1107-4084-A1BC-485BD891FF6E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EFE379A2-7482-406A-8452-D0D226D12A5C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EFE379A2-7482-406A-8452-D0D226D12A5C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EFE379A2-7482-406A-8452-D0D226D12A5C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EFE379A2-7482-406A-8452-D0D226D12A5C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4F978C51-4FBB-4358-988B-10428760462F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4F978C51-4FBB-4358-988B-10428760462F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4F978C51-4FBB-4358-988B-10428760462F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4F978C51-4FBB-4358-988B-10428760462F}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7BF70616-63EE-4450-B4BB-2D8EF31622E0}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7BF70616-63EE-4450-B4BB-2D8EF31622E0}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7BF70616-63EE-4450-B4BB-2D8EF31622E0}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7BF70616-63EE-4450-B4BB-2D8EF31622E0}.Release|Any CPU.Build.0 = Release|Any CPU
+		{630563DF-E5F5-4A8E-A7BA-B4244FF6E20E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{630563DF-E5F5-4A8E-A7BA-B4244FF6E20E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{630563DF-E5F5-4A8E-A7BA-B4244FF6E20E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{630563DF-E5F5-4A8E-A7BA-B4244FF6E20E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{03A2B90B-235F-4729-BE4C-755F6F86D43F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{03A2B90B-235F-4729-BE4C-755F6F86D43F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{03A2B90B-235F-4729-BE4C-755F6F86D43F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{03A2B90B-235F-4729-BE4C-755F6F86D43F}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

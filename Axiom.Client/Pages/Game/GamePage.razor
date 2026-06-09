@@ -1,0 +1,472 @@
+@page "/game/{JoinCode}"
+@inject Axiom.Client.Services.GameClientService GameService
+@inject Axiom.Client.Services.AuthService Auth
+@inject NavigationManager Nav
+@inject HttpClient Http
+@using Axiom.Domain.GameObjects
+@using Axiom.Domain.Enums
+@using Microsoft.AspNetCore.Components.Forms
+@using System.Net.Http.Json
+
+<div class="game-container">
+    @if (Session == null)
+    {
+        <p class="loading">Načítání herní session...</p>
+    }
+    else if (Session.State == GameState.Lobby)
+    {
+        <!-- ============ LOBBY ============ -->
+        <div class="lobby-screen">
+            <h2>Lobby</h2>
+            <div class="join-code-display">
+                <span>Kód pro připojení:</span>
+                <strong class="code">@JoinCode</strong>
+            </div>
+
+            <div class="lobby-section">
+                <h3>Hráči (@Session.Players.Count)</h3>
+                <div class="player-list">
+                    @foreach (var p in Session.Players)
+                    {
+                        <div class="player-card">
+                            <span class="player-dot" style="background: @p.Color"></span>
+                            <span>@p.Nickname @(p.IsHost ? "👑" : "")</span>
+                            @if (IsHost && !p.IsHost)
+                            {
+                                <button class="btn-small btn-danger" @onclick="() => KickPlayer(p.ConnectionId)">Kick</button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="lobby-section">
+                <h3>Balíčky otázek</h3>
+                <div class="pack-counts">
+                    <span>🎯 Rozstřel: @Session.RozstrelCount / 50</span>
+                    <span>📋 Výběr: @Session.VyberCount / 50</span>
+                    <span>🧪 STEM: @Session.StemCount</span>
+                </div>
+
+                @if (Session.AddedPacks.Any())
+                {
+                    <ul class="added-packs">
+                        @foreach (var ap in Session.AddedPacks)
+                        {
+                            <li>
+                                @ap.Name (@ap.Category) - @ap.TotalCount otázek
+                                @if (IsHost)
+                                {
+                                    <button class="btn-small btn-danger" @onclick="() => RemovePack(ap.Id)">✕</button>
+                                }
+                            </li>
+                        }
+                    </ul>
+                }
+
+                @if (IsHost)
+                {
+                    <button class="btn-menu btn-accent" @onclick="() => showPackPicker = true">+ Přidat balíček</button>
+                }
+            </div>
+
+            <div class="lobby-actions">
+                @if (IsHost)
+                {
+                    <button class="btn-menu btn-primary" @onclick="StartGame" disabled="@(!CanStart)">
+                        @(CanStart ? "🚀 Začít hru" : "⚠️ Potřeba 50 Rozstřel a 50 Výběr otázek")
+                    </button>
+                }
+                <button class="btn-menu btn-danger" @onclick="LeaveLobby">Odpojit</button>
+            </div>
+        </div>
+
+        @if (showPackPicker)
+        {
+            <div class="modal-overlay" @onclick="() => showPackPicker = false">
+                <div class="modal-content" @onclick:stopPropagation="true">
+                    <h3>Vyberte balíček</h3>
+                    <input @bind="packSearch" @bind:event="oninput" placeholder="Hledat..." />
+                    <button class="btn-small btn-primary" @onclick="SearchPacks">Hledat</button>
+                    <div class="pack-picker-list">
+                        @if (availablePacks != null)
+                        {
+                            @foreach (var ap in availablePacks)
+                            {
+                                <div class="pack-picker-item" @onclick="() => AddPack(ap)">
+                                    <strong>@ap.Name</strong> <span>(@ap.Category)</span>
+                                    <div class="pack-stats-mini">
+                                        🎯@ap.RozstrelCount 📋@ap.VyberCount 🧪@ap.StemCount
+                                    </div>
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+            </div>
+        }
+    }
+    else if (Session.State == GameState.EndGame)
+    {
+        <!-- ============ KONEC HRY ============ -->
+        <div class="endgame-screen">
+            <h2>🏆 Konec Hry!</h2>
+            <div class="scoreboard">
+                @{ int rank = 1; }
+                @foreach (var p in Session.Players.OrderByDescending(x => x.Score))
+                {
+                    <div class="score-row @(rank == 1 ? "winner" : "")">
+                        <span class="rank">#@rank</span>
+                        <span class="player-dot" style="background: @p.Color"></span>
+                        <span class="name">@p.Nickname</span>
+                        <span class="score">@p.Score bodů</span>
+                    </div>
+                    rank++;
+                }
+            </div>
+            <button class="btn-menu btn-primary" @onclick='() => Nav.NavigateTo("/")'>Zpět do menu</button>
+        </div>
+    }
+    else
+    {
+        <!-- ============ HRA ============ -->
+        <div class="ingame-screen">
+            <div class="hud-top">
+                <div class="game-info">
+                    <span>Fáze: <strong>
+                        @switch (Session.State)
+                        {
+                            case GameState.Preparation: <text>Příprava</text> break;
+                            case GameState.TerritoryDistribution: <text>Rozdělování území</text> break;
+                            case GameState.MainPhase: <text>Kolo @Session.CurrentRound / @Session.MaxRounds</text> break;
+                            default: <text>@Session.State</text> break;
+                        }
+                    </strong></span>
+                </div>
+                
+                @if (!string.IsNullOrEmpty(ServerMessage))
+                {
+                    <div class="server-message">@ServerMessage</div>
+                }
+
+                <div class="players-bar">
+                    @foreach (var p in Session.Players)
+                    {
+                        var isTurn = p.ConnectionId == Session.ActivePlayerConnectionId;
+                        <div class="player-badge @(isTurn ? "active-turn" : "") @(p.IsDead ? "dead" : "")">
+                            <span class="player-dot" style="background: @p.Color"></span>
+                            <span>@p.Nickname</span>
+                            <span class="badge-score">@p.Score b.</span>
+                        </div>
+                    }
+                </div>
+            </div>
+
+            <div class="play-area">
+                <div class="map-wrapper">
+                    @if (IsMyTurn && (CurrentQuestion == null || CurrentQuestion.IsResolved))
+                    {
+                        <div class="turn-hint" style="padding:8px 12px;margin-bottom:8px;border-radius:6px;background:#ffd16622;border:1px solid #ffd166;font-weight:bold;">
+                            @if (Session.State == GameState.TerritoryDistribution)
+                            {
+                                <text>🎯 Jsi na řadě – vyber zvýrazněné volné území.</text>
+                            }
+                            else if (Session.State == GameState.MainPhase)
+                            {
+                                <text>⚔️ Jsi na řadě – zaútoč na zvýrazněné sousední území protihráče.</text>
+                            }
+                        </div>
+                    }
+                    <Map Session="Session" MyConnectionId="@GameService.ConnectionId" OnTerritoryClicked="HandleTerritoryClick" />
+                </div>
+
+                @if (CurrentQuestion != null && CurrentQuestion.QuestionType == "Stem" && !CurrentQuestion.IsResolved)
+                {
+                    <div class="question-panel stem">
+                        <h4>STEM duel</h4>
+                        <p class="q-text">@CurrentQuestion.QuestionText</p>
+
+                        @if (!CurrentQuestion.VotingOpen)
+                        {
+                            @if (IsDuelist && !stemAnswered)
+                            {
+                                <textarea @bind="stemText" placeholder="Napiš svou odpověď..." rows="3"></textarea>
+                                <InputFile OnChange="OnStemFilesSelected" accept="image/*" multiple />
+                                @if (stemPhotos.Any())
+                                {
+                                    <div class="stem-thumbs">
+                                        @foreach (var url in stemPhotos)
+                                        {
+                                            <img src="@url" class="stem-thumb" />
+                                        }
+                                    </div>
+                                }
+                                <button class="btn-opt" @onclick="SubmitStem">Odeslat odpověď</button>
+                            }
+                            else if (IsDuelist && stemAnswered)
+                            {
+                                <p class="answered">Odpovězeno – čeká se na soupeře…</p>
+                            }
+                            else
+                            {
+                                <p class="answered">Probíhá STEM duel – čeká se na odpovědi duelistů…</p>
+                            }
+                        }
+                        else
+                        {
+                            <!-- Fáze hlasování: zobraz odpovědi obou duelistů -->
+                            <p>Referenční řešení: <strong>@CurrentQuestion.CorrectAnswer</strong></p>
+                            <div class="stem-duelists">
+                                @foreach (var connId in new[] { Session.AttackerConnectionId, Session.DefenderConnectionId })
+                                {
+                                    var pl = Session.Players.FirstOrDefault(x => x.ConnectionId == connId);
+                                    <div class="stem-duelist">
+                                        <strong>@(pl?.Nickname ?? "?")</strong>
+                                        <p>@(CurrentQuestion.SubmittedAnswers.GetValueOrDefault(connId) ?? "(bez textu)")</p>
+                                        @if (CurrentQuestion.SubmittedPhotos.TryGetValue(connId, out var photos))
+                                        {
+                                            <div class="stem-thumbs">
+                                                @foreach (var url in photos)
+                                                {
+                                                    <img src="@url" class="stem-thumb" />
+                                                }
+                                            </div>
+                                        }
+                                        @if (CanVote && !hasVoted)
+                                        {
+                                            <button class="btn-opt" @onclick="() => Vote(connId)">Hlasovat pro @pl?.Nickname</button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                            @if (CanVote && !hasVoted)
+                            {
+                                <button class="btn-opt" @onclick='() => Vote("NONE")'>Nikdo neodpověděl správně</button>
+                            }
+                            else if (CanVote && hasVoted)
+                            {
+                                <p class="answered">Hlas odeslán – čeká se na ostatní porotce…</p>
+                            }
+                            else
+                            {
+                                <p class="answered">Probíhá hlasování poroty…</p>
+                            }
+                        }
+                    </div>
+                }
+                else if (CurrentQuestion != null && !CurrentQuestion.IsResolved)
+                {
+                    <div class="question-panel">
+                        <BattleHud Question="CurrentQuestion" OnAnswerSubmitted="SubmitAnswer" />
+                    </div>
+                }
+                else if (CurrentQuestion != null && CurrentQuestion.IsResolved)
+                {
+                    <div class="result-banner">
+                        <h4>Výsledek</h4>
+                        <p class="q-text">@CurrentQuestion.QuestionText</p>
+                        <p>Správná odpověď: <strong>@CurrentQuestion.CorrectAnswer</strong></p>
+                        @if (CurrentQuestion.SubmittedAnswers.Any())
+                        {
+                            <ul class="answers-list">
+                                @foreach (var kvp in CurrentQuestion.SubmittedAnswers)
+                                {
+                                    var pl = Session.Players.FirstOrDefault(x => x.ConnectionId == kvp.Key);
+                                    var isWinner = kvp.Key == lastWinner;
+                                    <li class="@(isWinner ? "winner" : "")">
+                                        <span class="player-dot" style="background: @(pl?.Color ?? "#999")"></span>
+                                        @(pl?.Nickname ?? "?"): <strong>@kvp.Value</strong> @(isWinner ? "🏆" : "")
+                                    </li>
+                                }
+                            </ul>
+                        }
+                        @if (lastWinner == null)
+                        {
+                            <p class="tie">Bez jednoznačného vítěze (remíza).</p>
+                        }
+                    </div>
+                }
+            </div>
+
+            <div class="turn-order-panel">
+                <h4>Pořadí tahů</h4>
+                @foreach (var cid in Session.TurnOrderConnectionIds)
+                {
+                    var pl = Session.Players.FirstOrDefault(x => x.ConnectionId == cid);
+                    if (pl != null)
+                    {
+                        <div class="turn-item @(pl.IsDead ? "dead" : "") @(cid == Session.ActivePlayerConnectionId ? "current" : "")">
+                            <span class="player-dot" style="background: @pl.Color"></span> @pl.Nickname
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public string JoinCode { get; set; } = "";
+
+    private GameSession? Session;
+    private ActiveQuestion? CurrentQuestion;
+    private string? lastWinner;
+    private string ServerMessage = "";
+    private bool IsHost => Session?.Players.FirstOrDefault(p => p.IsHost)?.ConnectionId == GameService.ConnectionId;
+    private bool IsMyTurn => Session != null && Session.ActivePlayerConnectionId == GameService.ConnectionId;
+
+    // STEM duel state
+    private string stemText = "";
+    private List<string> stemPhotos = new();
+    private bool stemAnswered;
+    private bool hasVoted;
+    private bool IsDuelist => Session != null &&
+        (Session.AttackerConnectionId == GameService.ConnectionId || Session.DefenderConnectionId == GameService.ConnectionId);
+    private bool CanVote
+    {
+        get
+        {
+            if (Session == null || IsDuelist) return false;
+            var me = Session.Players.FirstOrDefault(p => p.ConnectionId == GameService.ConnectionId);
+            return me != null && !me.IsDead;
+        }
+    }
+    
+    // Lobby state
+    private bool showPackPicker = false;
+    private string packSearch = "";
+    private List<PackInfo>? availablePacks;
+    private bool CanStart => Session != null && Session.RozstrelCount >= 50 && Session.VyberCount >= 50;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            await GameService.InitializeAsync(Nav.BaseUri + "gamehub");
+        }
+        catch { /* already initialized */ }
+
+        GameService.OnLobbyUpdated += (s) => { Session = s; InvokeAsync(StateHasChanged); };
+        GameService.OnGameStarted += (s) => { Session = s; InvokeAsync(StateHasChanged); };
+        GameService.OnMapUpdated += (s) => { Session = s; InvokeAsync(StateHasChanged); };
+        GameService.OnKicked += () => { InvokeAsync(() => { Nav.NavigateTo("/"); return Task.CompletedTask; }); };
+        GameService.OnQuestionStarted += (q) => { CurrentQuestion = q; lastWinner = null; ResetStemState(); InvokeAsync(StateHasChanged); };
+        GameService.OnVotingStarted += (q) => { CurrentQuestion = q; hasVoted = false; InvokeAsync(StateHasChanged); };
+        GameService.OnQuestionResolved += (q, w) => { CurrentQuestion = q; lastWinner = w; InvokeAsync(StateHasChanged); };
+        GameService.OnTurnChanged += (c) => { if (Session != null) Session.ActivePlayerConnectionId = c; InvokeAsync(StateHasChanged); };
+        GameService.OnReceiveMessage += (m) => { ServerMessage = m; InvokeAsync(StateHasChanged); };
+        GameService.OnGameEnded += (s) => { Session = s; InvokeAsync(StateHasChanged); };
+        GameService.OnPlayerJoined += (nick) => { InvokeAsync(StateHasChanged); };
+        
+        // Get the current session state
+        Session = GameService.GetCachedSession();
+        if (Session == null)
+        {
+            // Build a minimal lobby session for display until server pushes a real one
+            Session = new GameSession { JoinCode = JoinCode, State = GameState.Lobby };
+        }
+    }
+
+    private async Task HandleTerritoryClick(string polygonId)
+    {
+        if (Session == null) return;
+        if (Session.State == GameState.TerritoryDistribution)
+            await GameService.SelectTerritoryAsync(polygonId);
+        else if (Session.State == GameState.MainPhase)
+            await GameService.AttackTerritoryAsync(polygonId);
+    }
+
+    private async Task SubmitAnswer(string answer)
+    {
+        await GameService.SubmitAnswerAsync(answer);
+    }
+
+    private void ResetStemState()
+    {
+        stemText = "";
+        stemPhotos = new();
+        stemAnswered = false;
+        hasVoted = false;
+    }
+
+    private async Task OnStemFilesSelected(InputFileChangeEventArgs e)
+    {
+        foreach (var file in e.GetMultipleFiles(2))
+        {
+            if (stemPhotos.Count >= 2) break;
+            try
+            {
+                using var content = new MultipartFormDataContent();
+                var stream = file.OpenReadStream(5 * 1024 * 1024); // max 5 MB
+                var fileContent = new StreamContent(stream);
+                fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+                content.Add(fileContent, "file", file.Name);
+
+                var resp = await Http.PostAsync("api/upload/stem-photo", content);
+                if (resp.IsSuccessStatusCode)
+                {
+                    var result = await resp.Content.ReadFromJsonAsync<UploadResult>();
+                    if (!string.IsNullOrEmpty(result?.Url)) stemPhotos.Add(result.Url);
+                }
+            }
+            catch { /* ignoruj selhání uploadu jednotlivého souboru */ }
+        }
+    }
+
+    private async Task SubmitStem()
+    {
+        stemAnswered = true;
+        await GameService.SubmitStemAnswerAsync(stemText, stemPhotos);
+    }
+
+    private async Task Vote(string connId)
+    {
+        hasVoted = true;
+        await GameService.VoteAsync(connId);
+    }
+
+    private class UploadResult { public string Url { get; set; } = ""; }
+
+    private void LeaveLobby()
+    {
+        Nav.NavigateTo("/");
+    }
+
+    private async Task KickPlayer(string connectionId)
+    {
+        await GameService.KickPlayerAsync(connectionId);
+    }
+
+    private async Task StartGame()
+    {
+        await GameService.StartGameAsync(JoinCode);
+    }
+
+    private async Task SearchPacks()
+    {
+        var url = $"api/questionpacks?search={Uri.EscapeDataString(packSearch)}";
+        availablePacks = await Http.GetFromJsonAsync<List<PackInfo>>(url);
+    }
+
+    private async Task AddPack(PackInfo pack)
+    {
+        await GameService.AddQuestionPackAsync(JoinCode, pack.Id);
+        showPackPicker = false;
+    }
+
+    private async Task RemovePack(int packId)
+    {
+        await GameService.RemoveQuestionPackAsync(JoinCode, packId);
+    }
+
+    private class PackInfo
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public string Category { get; set; } = "";
+        public int RozstrelCount { get; set; }
+        public int VyberCount { get; set; }
+        public int StemCount { get; set; }
+        public int TotalCount { get; set; }
+    }
+}

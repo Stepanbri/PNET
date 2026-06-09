@@ -1,0 +1,33 @@
+@page "/register"
+@inject Axiom.Client.Services.AuthService Auth
+@inject NavigationManager Nav
+
+<div class="auth-screen">
+    <h2>Registrace</h2>
+    
+    @if (!string.IsNullOrEmpty(Error))
+    {
+        <div class="error-banner">@Error</div>
+    }
+    
+    <input @bind="username" placeholder="Jméno" />
+    <input @bind="password" type="password" placeholder="Heslo" />
+    <input @bind="password2" type="password" placeholder="Heslo znovu" />
+    
+    <button class="btn-menu btn-primary" @onclick="DoRegister">Zaregistrovat</button>
+    <button class="btn-menu btn-secondary" @onclick='() => Nav.NavigateTo("/")'>← Zpět</button>
+</div>
+
+@code {
+    private string username = "";
+    private string password = "";
+    private string password2 = "";
+    private string? Error;
+
+    private async Task DoRegister()
+    {
+        if (password != password2) { Error = "Hesla se neshodují."; return; }
+        Error = await Auth.RegisterAsync(username, password);
+        if (Error == null) Nav.NavigateTo("/");
+    }
+}

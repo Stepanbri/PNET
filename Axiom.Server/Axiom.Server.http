@@ -1,0 +1,6 @@
+@Axiom.Server_HostAddress = http://localhost:5032
+
+GET {{Axiom.Server_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
